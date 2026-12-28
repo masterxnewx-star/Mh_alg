@@ -30,48 +30,48 @@ jobs:
         run: |
           set -euo pipefail
           ZIP_FILE="MH-DZ-LIFE-memory-fix-v2.zip"
+
           if [ ! -f "$ZIP_FILE" ]; then
             echo "ERROR: $ZIP_FILE was not found in the repository root."
             find . -maxdepth 2 -type f -name '*.zip' -print
             exit 1
           fi
+
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
+
           PROJECT_DIR="$(find extracted -type f -name settings.gradle -print -quit | xargs -r dirname)"
           if [ -z "$PROJECT_DIR" ]; then
             echo "ERROR: settings.gradle was not found inside the ZIP."
             find extracted -maxdepth 4 -type f | head -n 100
             exit 1
           fi
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Project directory: $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
 
-      - name: Download required Bab El Oued map (retry)
+      - name: Download required Bab El Oued map
         shell: bash
         run: |
           set -euo pipefail
-          MAP_FILE="$PROJECT_DIR/maps/babeloued.osm.json"
-          if [ -s "$MAP_FILE" ]; then
-            echo "Using existing map file: $MAP_FILE"
+          MAP_FILE="$PROJECT_DIR/assets/maps/babeloued.osm.json"
+          mkdir -p "$(dirname "$MAP_FILE")"
+
+          if [ ! -s "$MAP_FILE" ]; then
+            echo "Map file missing; running fetchMap."
+            gradle -p "$PROJECT_DIR" fetchMap --no-daemon
           else
-            mkdir -p "$(dirname "$MAP_FILE")"
-            success=0
-            for attempt in 1 2 3 4 5; do
-              echo "Map download attempt $attempt of 5"
-              if gradle -p "$PROJECT_DIR" fetchMap --no-daemon && [ -s "$MAP_FILE" ]; then
-                success=1
-                break
-              fi
-              if [ "$attempt" -lt 5 ]; then sleep 20; fi
-            done
-            if [ "$success" -ne 1 ] && [ ! -s "$MAP_FILE" ]; then
-              echo "ERROR: Could not obtain maps/babeloued.osm.json after 5 attempts."
-              echo "The build needs this map file; fetchMap cannot be skipped."
-              find "$PROJECT_DIR" -maxdepth 4 -type f | sort | head -n 200
-              exit 1
-            fi
+            echo "Map file already exists; skipping download."
           fi
+
+          if [ ! -s "$MAP_FILE" ]; then
+            echo "ERROR: Required map file was not created: $MAP_FILE"
+            find "$PROJECT_DIR" -type f -iname '*babeloued*' -print
+            exit 1
+          fi
+
+          echo "Verified map file:"
           ls -lh "$MAP_FILE"
 
       - name: Build Android debug APK

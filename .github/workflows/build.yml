@@ -10,7 +10,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,32 +30,55 @@ jobs:
         run: |
           set -euo pipefail
           ZIP_FILE="MH-DZ-LIFE-memory-fix-v2.zip"
-
           if [ ! -f "$ZIP_FILE" ]; then
             echo "ERROR: $ZIP_FILE was not found in the repository root."
             find . -maxdepth 2 -type f -name '*.zip' -print
             exit 1
           fi
-
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
-
           PROJECT_DIR="$(find extracted -type f -name settings.gradle -print -quit | xargs -r dirname)"
           if [ -z "$PROJECT_DIR" ]; then
             echo "ERROR: settings.gradle was not found inside the ZIP."
             find extracted -maxdepth 4 -type f | head -n 100
             exit 1
           fi
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Project directory: $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
 
-      - name: Build Android debug APK (skip online map download)
+      - name: Download required Bab El Oued map (retry)
         shell: bash
         run: |
           set -euo pipefail
-          gradle -p "$PROJECT_DIR" -x fetchMap :android:assembleDebug --stacktrace
+          MAP_FILE="$PROJECT_DIR/maps/babeloued.osm.json"
+          if [ -s "$MAP_FILE" ]; then
+            echo "Using existing map file: $MAP_FILE"
+          else
+            mkdir -p "$(dirname "$MAP_FILE")"
+            success=0
+            for attempt in 1 2 3 4 5; do
+              echo "Map download attempt $attempt of 5"
+              if gradle -p "$PROJECT_DIR" fetchMap --no-daemon && [ -s "$MAP_FILE" ]; then
+                success=1
+                break
+              fi
+              if [ "$attempt" -lt 5 ]; then sleep 20; fi
+            done
+            if [ "$success" -ne 1 ] && [ ! -s "$MAP_FILE" ]; then
+              echo "ERROR: Could not obtain maps/babeloued.osm.json after 5 attempts."
+              echo "The build needs this map file; fetchMap cannot be skipped."
+              find "$PROJECT_DIR" -maxdepth 4 -type f | sort | head -n 200
+              exit 1
+            fi
+          fi
+          ls -lh "$MAP_FILE"
+
+      - name: Build Android debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p "$PROJECT_DIR" :android:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

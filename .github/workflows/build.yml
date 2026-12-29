@@ -1,10 +1,10 @@
-name: Build MH-DZ-LIFE v2 APK
+name: Build MH-DZ-LIFE Stage 2 APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'MH-DZ-LIFE-memory-fix-v2.zip'
+      - 'MH-DZ-LIFE-stage2-upgrade.zip'
       - '.github/workflows/build.yml'
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="MH-DZ-LIFE-memory-fix-v2.zip"
+          ZIP_FILE="MH-DZ-LIFE-stage2-upgrade.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
             echo "ERROR: $ZIP_FILE was not found in the repository root."
@@ -51,7 +51,7 @@ jobs:
           echo "Project directory: $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
 
-      - name: Download required Bab El Oued map
+      - name: Fetch required Bab El Oued map
         shell: bash
         run: |
           set -euo pipefail
@@ -59,19 +59,23 @@ jobs:
           mkdir -p "$(dirname "$MAP_FILE")"
 
           if [ ! -s "$MAP_FILE" ]; then
-            echo "Map file missing; running fetchMap."
-            gradle -p "$PROJECT_DIR" fetchMap --no-daemon
+            success=0
+            for attempt in 1 2 3; do
+              echo "Map download attempt $attempt of 3"
+              if gradle -p "$PROJECT_DIR" fetchMap --no-daemon && [ -s "$MAP_FILE" ]; then
+                success=1
+                break
+              fi
+              if [ "$attempt" -lt 3 ]; then sleep 15; fi
+            done
+            if [ "$success" -ne 1 ] && [ ! -s "$MAP_FILE" ]; then
+              echo "ERROR: Required file assets/maps/babeloued.osm.json is missing."
+              exit 1
+            fi
           else
-            echo "Map file already exists; skipping download."
+            echo "Map already present; skipping download."
           fi
 
-          if [ ! -s "$MAP_FILE" ]; then
-            echo "ERROR: Required map file was not created: $MAP_FILE"
-            find "$PROJECT_DIR" -type f -iname '*babeloued*' -print
-            exit 1
-          fi
-
-          echo "Verified map file:"
           ls -lh "$MAP_FILE"
 
       - name: Build Android debug APK
@@ -83,6 +87,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MH-DZ-LIFE-v2-debug-apk
+          name: MH-DZ-LIFE-stage2-debug-apk
           path: ${{ env.PROJECT_DIR }}/android/build/outputs/apk/debug/*.apk
           if-no-files-found: error
